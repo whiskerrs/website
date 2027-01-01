@@ -405,6 +405,11 @@ Transitions are **parameters of the `Route`**, not the component —
 the same component can have different transitions at different Route
 sites.
 
+The route on top decides how **both** screens move: its own and the one
+directly beneath it, on push and on pop. A tab screen slides aside under a
+`slide()` route and stays put under a `modal()` one, whatever transition
+the tab screen's own route has.
+
 ### Built-in transitions
 
 | Constructor                     | Description                                                    |
@@ -417,6 +422,13 @@ sites.
 
 The default is **platform-aware**: `slide()` on iOS, `slide_fade()`
 on Android.
+
+Two modifiers keep the screen beneath visible once the transition settles:
+
+| Modifier          | Description                                                 |
+| ----------------- | ----------------------------------------------------------- |
+| `.translucent()`  | Keeps painting the screens beneath                          |
+| `.barrier(color)` | Same, with a `color` scrim that fades in over those screens |
 
 ### Per-route transition
 
@@ -436,11 +448,15 @@ routes! {
 Implement the `Transition` trait and wrap with `RouteTransition::custom`:
 
 ```rust
+use whisker::css::{Transform, TransformFn};
+use whisker::AnimConfig;
+use whisker_router::{Pose, PoseContext, Role, RouteTransition, Transition};
+
 struct ZoomIn;
 
 impl Transition for ZoomIn {
     fn config(&self) -> AnimConfig {
-        AnimConfig::new(300, "ease-out")
+        AnimConfig::ease_out(300)
     }
 
     fn pose(&self, ctx: PoseContext) -> Pose {
@@ -448,11 +464,11 @@ impl Transition for ZoomIn {
             Role::Top => {
                 let scale = 0.85 + 0.15 * ctx.progress;
                 Pose::new(
-                    format!("scale({})", scale),
-                    ctx.progress,  // opacity
+                    TransformFn::Scale(scale.into(), scale.into()),
+                    ctx.progress, // opacity
                 )
             }
-            Role::Under => Pose::new(String::new(), 1.0),
+            Role::Under => Pose::new(Transform::new(), 1.0),
         }
     }
 }
@@ -461,17 +477,25 @@ Route(path: "preview", component: Preview,
       transition: RouteTransition::custom(ZoomIn))
 ```
 
+`Role::Under` is the screen beneath `Preview`, not `Preview` itself when
+another route covers it. `ZoomIn` leaves that screen still; return a
+`transform` there to move it along with the zoom.
+
+`pose` and `config` are the only required methods. Override `opaque` to
+return `false` when the settled screen does not hide what is beneath it;
+the screen beneath then rests in its `Under` pose at `progress` `1.0`.
+
 ### Transition types
 
-| Type                 | Description                                           |
-| -------------------- | ----------------------------------------------------- |
-| `RouteTransition`    | `Rc`-backed wrapper (cheap to Clone)                  |
-| `Transition` (trait) | `config()` + `pose(PoseContext) -> Pose`              |
-| `PoseContext`        | `{ role: Role, progress: f32, direction: Direction }` |
-| `Pose`               | `{ transform: String, opacity: f32, radius_px: f32 }` |
-| `Role`               | `Top` (entering/leaving) or `Under` (beneath)         |
-| `Direction`          | `Push` (forward) or `Pop` (back)                      |
-| `AnimConfig`         | Duration (ms) + easing function                       |
+| Type                 | Description                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| `RouteTransition`    | `Rc`-backed wrapper (cheap to Clone)                                                   |
+| `Transition` (trait) | `config()` + `pose(PoseContext) -> Pose`                                               |
+| `PoseContext`        | `{ role: Role, progress: f32, direction: Direction }`                                  |
+| `Pose`               | `{ transform: Transform, opacity: f32, radius_px: f32 }`                               |
+| `Role`               | `Top` (the route the transition is set on) or `Under` (the screen directly beneath it) |
+| `Direction`          | `Push` (forward) or `Pop` (back)                                                       |
+| `AnimConfig`         | Duration (ms) + easing function                                                        |
 
 ### Progress convention
 
@@ -516,9 +540,10 @@ Route(path: "compose", component: Compose,
 ```
 
 It stacks normally — `navigate("/compose")` pushes it, `back()` pops
-it. The transition changes only the animation (slide-up), not the
-semantics. Place modals as children of the root Stack (above the tabs
-layout) to cover the entire window including the tab bar.
+it. The transition changes only the animation (slide-up, with the screen
+beneath staying still), not the semantics. Place modals as children of the
+root Stack (above the tabs layout) to cover the entire window including
+the tab bar.
 
 ## Plugin
 
